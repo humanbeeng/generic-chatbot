@@ -1,6 +1,6 @@
 ---
 title: "feat: Interruption-aware generic chatbot backend (DBOS workflow-per-turn)"
-status: active
+status: completed
 created: 2026-06-22
 type: feat
 depth: deep
