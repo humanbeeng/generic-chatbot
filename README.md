@@ -41,8 +41,21 @@ cp .env.example .env   # fill ANTHROPIC_API_KEY for real LLM calls; leave empty 
 # 5. Run the API
 uv run uvicorn --factory chatbot.app:create_app --reload
 
-# 6. Reproduce the interruption flow (hello -> weather -> leftoff)
+# 6. Chat interactively (type fast / multi-line to double-text the agent)
+uv run python -m chatbot.harness.chat
+
+# ...or reproduce the scripted interruption flow (hello -> weather -> leftoff)
 uv run python -m chatbot.harness.simulate_burst
+```
+
+### Makefile shortcuts
+
+```bash
+make setup   # uv sync + create chatbot DB
+make run     # bring up infra + run the API (reads .env for the LLM key)
+make chat    # interactive chat CLI against the running server
+make sim     # double-text burst harness (DELAY=1.2 exercises the restart path)
+make stop    # kill the server;  make clean tears down Redis too
 ```
 
 ## Tests
