@@ -12,7 +12,6 @@ the full durable runtime is exercised by the turn-workflow integration tests (U7
 from __future__ import annotations
 
 import psycopg
-import redis as redis_lib
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
@@ -27,15 +26,6 @@ def check_postgres(settings: Settings) -> bool:
                 cur.execute("SELECT 1")
                 row = cur.fetchone()
                 return bool(row and row[0] == 1)
-    except Exception:
-        return False
-
-
-def check_redis(settings: Settings) -> bool:
-    """True if the Redis fast-path store is reachable."""
-    try:
-        client = redis_lib.from_url(settings.redis_url, socket_connect_timeout=3)
-        return bool(client.ping())
     except Exception:
         return False
 
@@ -73,13 +63,7 @@ def create_app(settings: Settings | None = None, *, with_dbos: bool = True) -> F
     @app.get("/health")
     def health() -> JSONResponse:
         pg_ok = check_postgres(settings)
-        redis_ok = check_redis(settings)
-        healthy = pg_ok and redis_ok
-        body = {
-            "status": "ok" if healthy else "degraded",
-            "postgres": "ok" if pg_ok else "down",
-            "redis": "ok" if redis_ok else "down",
-        }
-        return JSONResponse(status_code=200 if healthy else 503, content=body)
+        body = {"status": "ok" if pg_ok else "degraded", "postgres": "ok" if pg_ok else "down"}
+        return JSONResponse(status_code=200 if pg_ok else 503, content=body)
 
     return app

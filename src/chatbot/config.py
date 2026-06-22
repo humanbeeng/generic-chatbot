@@ -26,9 +26,6 @@ class Settings(BaseSettings):
         alias="DATABASE_URL",
     )
 
-    # Redis: fast-path coordination state (non-authoritative).
-    redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
-
     # LLM.
     llm_provider: Literal["fake", "anthropic"] = Field(default="fake", alias="LLM_PROVIDER")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")

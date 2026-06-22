@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from chatbot.app import check_postgres, check_redis, create_app
+from chatbot.app import check_postgres, create_app
 from chatbot.config import get_settings
 
 

@@ -7,7 +7,7 @@ PG_CONTAINER ?= relay-postgres-1
 DELAY ?= 0.2
 
 .DEFAULT_GOAL := help
-.PHONY: help setup db redis infra run chat sim test stop clean
+.PHONY: help setup db run chat sim test stop clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -22,12 +22,7 @@ db: ## Create the `chatbot` Postgres database (idempotent)
 		| grep -q 1 && echo "chatbot DB exists" \
 		|| docker exec $(PG_CONTAINER) psql -U relay -c "CREATE DATABASE chatbot"
 
-redis: ## Start the Redis container
-	docker compose up -d redis
-
-infra: redis db ## Bring up all local infra (Redis + DB)
-
-run: infra ## Run the API server (reads .env for LLM provider/key)
+run: db ## Run the API server (reads .env for LLM provider/key)
 	uv run uvicorn --factory chatbot.app:create_app --port $(PORT) --reload
 
 chat: ## Interactive chat CLI against a running server (make run first)
@@ -42,6 +37,5 @@ test: ## Run the test suite
 stop: ## Kill a server bound to $(PORT)
 	@lsof -ti :$(PORT) | xargs kill -9 2>/dev/null && echo "stopped" || echo "nothing on :$(PORT)"
 
-clean: ## Stop the server and tear down Redis
+clean: ## Stop the server
 	@$(MAKE) stop
-	docker compose down

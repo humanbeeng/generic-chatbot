@@ -1,12 +1,10 @@
 """HTTP routes (U8) — submit a message, poll for the response.
 
-Thin handlers: persist (Postgres) -> update fast-path state (Redis) -> trigger a
-turn (DBOS). ``conversation_id`` is client-supplied (no auth in v1).
+Thin handlers: persist (Postgres) -> trigger a turn (DBOS). ``conversation_id``
+is client-supplied (no auth in v1).
 """
 
 from __future__ import annotations
-
-import time
 
 from fastapi import APIRouter
 
@@ -28,8 +26,6 @@ router = APIRouter()
 )
 def post_message(conversation_id: str, body: PostMessageRequest) -> PostMessageResponse:
     msg = wf.store().persist_user_message(conversation_id, body.content)
-    wf.redis_state().incr_epoch(conversation_id)
-    wf.redis_state().set_dispatch_at(conversation_id, time.time())
     wf.trigger_turn(conversation_id)
     return PostMessageResponse(
         conversation_id=conversation_id, message_id=msg.id, seq=msg.seq
