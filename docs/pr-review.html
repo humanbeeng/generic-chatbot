@@ -132,7 +132,7 @@
       <ul>
         <li>A chatbot that handles <em>double-texting</em>. You send "hello", then "what's the weather", then "where did we leave off" before it replies. It must answer once, accounting for all three. Not three replies, not a reply to a stale message.</li>
         <li>One sentence to hold in your head: <strong>Postgres is the truth and the lock. DBOS is the trigger and the durability.</strong> There is nothing else.</li>
-        <li>The whole correctness story is one atomic SQL statement: a turn <em>claims</em> the pending messages. A second turn racing on the same conversation claims nothing and quietly stops.</li>
+        <li>Correctness rests on two things: a queue <em>partitioned by conversation with concurrency 1</em> (one turn per conversation at a time), plus an atomic SQL <em>claim</em> as backstop — so a message arriving mid-turn joins the running turn instead of spawning a competing one.</li>
         <li>We first built this with Redis doing the nudging and locking. Then we removed Redis entirely. The reasoning is in this doc, because it is the most important review decision here.</li>
       </ul>
     </div>
@@ -167,7 +167,7 @@
 
     <p><strong>Postgres is the truth and the lock.</strong> Every message is a row with a per-conversation <code>seq</code> and a <code>status</code>: <code>pending &rarr; claimed &rarr; answered</code>. There is no in-memory state that matters. If you want to know what is unanswered, you ask Postgres. If you want to know who is allowed to answer it, Postgres decides that too (next section).</p>
 
-    <p><strong>DBOS is the trigger and the durability.</strong> When a message lands, we ask DBOS to run a turn. DBOS guarantees the turn runs to completion even if the process crashes mid-way: it checkpoints each step and replays from where it stopped. DBOS does <em>not</em> decide correctness. It just makes sure the work runs, once started, reliably.</p>
+    <p><strong>DBOS is the trigger and the durability.</strong> When a message lands, we ask DBOS to run a turn — on a queue partitioned by conversation with concurrency 1, so one conversation never has two turns running at once. DBOS guarantees the turn runs to completion even if the process crashes mid-way: it checkpoints each step and replays from where it stopped. DBOS does <em>not</em> decide correctness. It just makes sure the work runs, once started, reliably, and serialized per conversation.</p>
 
     <p class="note">The review test: every correctness decision should be a Postgres row state. If you ever see code branching on an in-memory flag or a cache value to decide whether to respond, that is the smell that something is wrong. Right now nothing does.</p>
 
@@ -182,7 +182,9 @@
 
     <p>Two parts do the real work:</p>
 
-    <p><strong>Settle window (~800 ms).</strong> Before starting, the turn waits a beat for quiet. This is the UX choice: it lets a fast burst collapse into one turn <em>before</em> the model runs, so the bot does not answer a half-finished thought. This wait is done by DBOS's built-in debouncer, keyed on the conversation.</p>
+    <p><strong>Settle window (~800 ms).</strong> Before claiming, the turn waits a beat for quiet (a durable <code>DBOS.sleep</code>). This is the UX choice: it lets a fast burst collapse into one turn <em>before</em> the model runs, so the bot does not answer a half-finished thought.</p>
+
+    <p><strong>One turn per conversation.</strong> Turns run on a queue <strong>partitioned by conversation, with concurrency 1</strong> — at most one turn runs per conversation, while different conversations run fully in parallel. This is what guarantees a message arriving mid-turn is absorbed by the running turn's restart loop, instead of being picked up by a second turn racing alongside it. The atomic claim below is the second line of defense (and the accumulator for the restart loop).</p>
 
     <p><strong>The claim.</strong> This is the heart of the whole thing. The turn does not "read" the pending messages. It <em>claims</em> them, atomically:</p>
 
@@ -222,8 +224,8 @@
       <tr><th>Job</th><th>Before (Redis)</th><th>After</th></tr>
       <tr><td>Nudge the worker</td><td>Redis publish / pop</td><td>DBOS enqueue</td></tr>
       <tr><td>Reliable queue + retry</td><td>Redis Stream + XACK</td><td>DBOS (checkpoint + replay)</td></tr>
-      <tr><td>One turn per conversation</td><td>Redis SET NX lock</td><td>Postgres atomic claim</td></tr>
-      <tr><td>Settle / debounce timing</td><td>Redis deadline key</td><td>DBOS debouncer</td></tr>
+      <tr><td>One turn per conversation</td><td>Redis SET NX lock</td><td>Partitioned queue (concurrency 1) + atomic claim</td></tr>
+      <tr><td>Settle / debounce timing</td><td>Redis deadline key</td><td><code>DBOS.sleep</code> in the turn</td></tr>
       <tr><td>Source of truth</td><td>Postgres</td><td>Postgres (unchanged)</td></tr>
     </table>
 
@@ -235,7 +237,7 @@
 
     <p>Worth knowing, because it is why the claim looks the way it does. In an early version the trigger could spawn <em>two</em> turn workflows for the same burst. Both read the same still-<code>pending</code> messages (status only flips at commit), both called the model, both committed — two replies, slightly different wording. We confirmed it from the database: two workflows, identical input, two assistant rows.</p>
 
-    <p>The atomic claim is the fix. With it, the second workflow claims nothing and stops before the model call. We verified the exact race now produces one reply and one no-op.</p>
+    <p>The atomic claim was the first fix — the second workflow claims nothing and stops before the model call. A later, subtler version of the race remained: a message arriving <em>mid-turn</em> could be peeled into its own turn, so the burst split across two replies. The structural fix is the <strong>partitioned queue with concurrency 1</strong> — a conversation can't have two turns running, so a mid-turn message always falls to the running turn's restart loop. Verified: the exact race now produces one reply and one no-op.</p>
 
     <h2>Where to look when reviewing</h2>
 
