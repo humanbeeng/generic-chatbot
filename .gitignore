@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+.dbos/
+dbos-config.yaml.local
+*.egg-info/
+dist/
+build/
+.DS_Store

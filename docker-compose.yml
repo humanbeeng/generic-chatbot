@@ -1,0 +1,17 @@
+# Local infrastructure for the chatbot backend.
+#
+# Postgres is intentionally NOT defined here — this project reuses the existing
+# `relay-postgres-1` container (pgvector/pgvector:pg16 on localhost:5432) and a
+# dedicated `chatbot` database created out-of-band. Only Redis is provisioned.
+services:
+  redis:
+    image: redis:7
+    container_name: chatbot-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
