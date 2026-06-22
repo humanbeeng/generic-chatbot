@@ -54,7 +54,10 @@ def configure_dbos(app: FastAPI, settings: Settings) -> None:
         "database_url": settings.database_url,
     }
     DBOS(config=config, fastapi=app)
-    # U7 will import chatbot.turn.workflow here so its workflows register.
+    # Importing the turn module registers its @DBOS.workflow / @DBOS.step / Queue.
+    from .turn import workflow
+
+    workflow.configure(settings)
 
 
 def create_app(settings: Settings | None = None, *, with_dbos: bool = True) -> FastAPI:
@@ -63,6 +66,9 @@ def create_app(settings: Settings | None = None, *, with_dbos: bool = True) -> F
 
     if with_dbos:
         configure_dbos(app, settings)
+        from .api.routes import router
+
+        app.include_router(router)
 
     @app.get("/health")
     def health() -> JSONResponse:

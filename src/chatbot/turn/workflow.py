@@ -33,6 +33,14 @@ _llm = build_llm_client(_settings)
 _policy = build_trigger_policy(_settings.trigger_policy, _settings.settle_seconds)
 
 
+def store() -> PostgresConversationStore:
+    return _store
+
+
+def redis_state() -> RedisStateStore:
+    return _redis
+
+
 def configure(settings: Settings) -> None:
     """Swap adapters (used to point the runtime at test config)."""
     global _settings, _store, _redis, _llm, _policy
