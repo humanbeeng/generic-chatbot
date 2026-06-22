@@ -12,4 +12,4 @@ def build_llm_client(settings: Settings) -> LLMClient:
         from .anthropic_client import AnthropicLLMClient
 
         return AnthropicLLMClient(settings.anthropic_api_key, settings.model)
-    return FakeLLMClient()
+    return FakeLLMClient(delay_ms=settings.fake_llm_delay_ms)

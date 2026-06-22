@@ -5,9 +5,8 @@ burst collapses into one turn before the LLM runs, preventing the "bot answers a
 half-finished thought" jank. ``debounce`` additionally resets the window on each
 message; ``immediate`` fires now.
 
-``next_dispatch_at`` is the policy contract. At runtime the turn workflow realizes
-the wait with DBOS's native Debouncer (U7); ``debounce_period_sec`` exposes the
-window each policy implies so the workflow can configure it.
+``settle_period_sec`` is the value the turn workflow waits (a durable ``DBOS.sleep``)
+at the start of a turn before claiming, so a rapid burst is all present first.
 """
 
 from __future__ import annotations
@@ -17,12 +16,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class WindowPolicy:
-    """Fire ``window`` seconds after the most recent message.
-
-    Serves both ``settle`` and ``debounce``: the only difference between them —
-    whether the wait resets on each new message — is realized by DBOS's Debouncer
-    in ``trigger_turn``, not here. Both feed it the same ``debounce_period_sec``.
-    """
+    """Wait ``window`` seconds (the settle window) before the turn claims messages."""
 
     window: float = 0.8
 
@@ -30,7 +24,7 @@ class WindowPolicy:
         return last_message_at + self.window
 
     @property
-    def debounce_period_sec(self) -> float:
+    def settle_period_sec(self) -> float:
         return self.window
 
 

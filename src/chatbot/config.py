@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     llm_provider: Literal["fake", "anthropic"] = Field(default="fake", alias="LLM_PROVIDER")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
     model: str = Field(default="claude-opus-4-8", alias="MODEL")
+    # Artificial "thinking" delay for the fake LLM, to demo interruption handling
+    # deterministically (messages arriving during this window get coalesced).
+    fake_llm_delay_ms: int = Field(default=0, alias="FAKE_LLM_DELAY_MS")
 
     # Turn trigger policy.
     trigger_policy: Literal["settle", "immediate", "debounce"] = Field(

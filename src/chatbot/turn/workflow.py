@@ -2,17 +2,19 @@
 
 One short-lived workflow per coalesced burst. The turn:
 
-  claim pending (atomic) -> coalesce -> LLM -> (new pending? loop) -> commit
+  settle (DBOS.sleep) -> claim pending (atomic) -> LLM -> (new pending? loop) -> commit
 
-Serialization ("one active turn per conversation") rests entirely on the atomic
-Postgres claim: a concurrent turn claims nothing and no-ops before the LLM call.
-Claim is idempotent per workflow_id, so DBOS crash-recovery replay is safe. The
-settle/coalesce wait is realized by DBOS's native Debouncer.
+Serialization ("one active turn per conversation") is enforced by a **partitioned
+queue keyed on conversation_id with concurrency=1**: at most one turn runs per
+conversation, while different conversations run fully in parallel. Because turns
+queue (not reject), a message arriving mid-turn is absorbed by the running turn's
+restart loop — it cannot be peeled into a competing turn. The atomic Postgres claim
+is the second line of defense and keeps the step idempotent under crash recovery.
 """
 
 from __future__ import annotations
 
-from dbos import DBOS, Debouncer, Queue, SetEnqueueOptions
+from dbos import DBOS, Queue, SetEnqueueOptions
 
 from ..config import Settings, get_settings
 from ..llm.factory import build_llm_client
@@ -20,7 +22,9 @@ from ..store.postgres_store import PostgresConversationStore
 from .coalesce import coalesce
 from .trigger import build_trigger_policy
 
-turn_queue = Queue("turns")
+# Partitioned by conversation_id, concurrency 1 → one active turn per conversation,
+# conversations parallel. This is the single-active-turn guarantee (see module docstring).
+turn_queue = Queue("turns", partition_queue=True, concurrency=1)
 
 # Adapters (process-wide). Rebuilt only if reconfigured for tests.
 _settings: Settings = get_settings()
@@ -75,30 +79,34 @@ def _commit(conversation_id: str, response: str, answered_seqs: list[int]) -> No
 @DBOS.workflow()
 def process_turn(conversation_id: str) -> dict:
     owner = DBOS.workflow_id or conversation_id
+
+    # Settle window: wait a beat so a rapid burst is all present before the first
+    # claim. Skipped for trailing/no-op turns that have nothing to do, so they don't
+    # hold the conversation's single slot for the full window.
+    settle = _policy.settle_period_sec
+    if settle > 0 and _has_unclaimed_pending(conversation_id):
+        DBOS.sleep(settle)
+
     restarts = 0
     committed = False
     answered: list[int] = []
     response = ""
     while True:
-        # Atomic claim is the single-active-turn guard AND accumulator: re-claiming
-        # returns this turn's full owned set (newly grabbed + already mine).
+        # Atomic claim accumulates this turn's full owned set (newly grabbed + already mine).
         contents, seqs = _claim(conversation_id, owner)
         if not seqs:
-            break  # a concurrent turn owns this burst — no-op, no LLM call
+            break  # a prior turn already answered this burst — no-op, no LLM call
         response = _llm_complete(contents)
 
-        # Newer pending input arrived during the LLM call → restart and re-claim it,
-        # unless we've hit the bounded cap (then commit what we have to avoid livelock).
+        # Newer pending input arrived during the LLM call → restart and re-claim it
+        # (concurrency=1 guarantees no other turn can have stolen it), unless we've hit
+        # the bounded cap (then commit what we have to avoid livelock).
         if _has_unclaimed_pending(conversation_id) and restarts < _settings.max_turn_restarts:
             restarts += 1
             continue
         _commit(conversation_id, response, seqs)
         answered, committed = seqs, True
         break
-
-    # Tail-race guard: a message that landed at the commit boundary gets its own turn.
-    if _has_unclaimed_pending(conversation_id):
-        trigger_turn(conversation_id, force_now=True)
 
     return {
         "conversation_id": conversation_id,
@@ -109,16 +117,12 @@ def process_turn(conversation_id: str) -> dict:
     }
 
 
-def trigger_turn(conversation_id: str, *, force_now: bool = False):
-    """Schedule a turn for this conversation, honoring the trigger policy.
+def trigger_turn(conversation_id: str):
+    """Enqueue a turn onto the conversation's partition (concurrency=1).
 
-    Settle/debounce waits are handled by DBOS's Debouncer keyed on conversation_id;
-    a 0-second period (immediate policy or ``force_now``) fires right away.
+    Every message enqueues a turn; concurrency=1 per partition serializes them, so a
+    message arriving mid-turn either joins the running turn's restart loop or runs as
+    a queued follow-up — never a competing concurrent turn.
     """
-    period = 0.0 if force_now else _policy.debounce_period_sec
-    if period <= 0:
-        with SetEnqueueOptions(deduplication_id=conversation_id):
-            return turn_queue.enqueue(process_turn, conversation_id)
-    timeout = max(period * 5, 5.0)  # cap total settle wait so sustained typing still fires
-    debouncer = Debouncer.create(process_turn, debounce_timeout_sec=timeout, queue=turn_queue)
-    return debouncer.debounce(conversation_id, period, conversation_id)
+    with SetEnqueueOptions(queue_partition_key=conversation_id):
+        return turn_queue.enqueue(process_turn, conversation_id)

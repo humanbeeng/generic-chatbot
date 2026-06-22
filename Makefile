@@ -28,7 +28,7 @@ run: db ## Run the API server (reads .env for LLM provider/key)
 chat: ## Interactive chat CLI against a running server (make run first)
 	uv run python -m chatbot.harness.chat --base-url $(BASE_URL)
 
-sim: ## Run the double-text burst harness (override DELAY=1.2 for the restart path)
+sim: ## Run the double-text burst harness (start server with FAKE_LLM_DELAY_MS=1500 to demo interruptions)
 	uv run python -m chatbot.harness.simulate_burst --base-url $(BASE_URL) --delay $(DELAY)
 
 test: ## Run the test suite

@@ -3,13 +3,17 @@
 Sends hello -> weather -> leftoff with a configurable inter-message delay, polls,
 and asserts a SINGLE coalesced assistant response that references all three.
 
-  --delay < settle  -> exercises pre-LLM coalescing (settle window)
-  --delay > settle   -> exercises the mid-turn restart path
+Coalescing happens when the messages either land within the settle window, or land
+while the agent is still "thinking" (the mid-turn restart path). To demonstrate the
+interruption path deterministically, run the server with a fake thinking delay so
+messages sent during it get coalesced:
 
-Run against a server started with:
-    uv run uvicorn --factory chatbot.app:create_app --port 8099
+    LLM_PROVIDER=fake FAKE_LLM_DELAY_MS=1500 \
+        uv run uvicorn --factory chatbot.app:create_app --port 8099
+    uv run python -m chatbot.harness.simulate_burst --delay 0.4
 
-    uv run python -m chatbot.harness.simulate_burst --base-url http://localhost:8099
+With a fast/instant agent, messages spaced wider than the settle window are answered
+separately by design — they're new turns, not interruptions.
 """
 
 from __future__ import annotations
