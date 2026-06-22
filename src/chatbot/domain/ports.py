@@ -19,12 +19,12 @@ class ConversationStore(Protocol):
         """Append a user message, assigning a monotonic per-conversation seq."""
         ...
 
-    def fetch_pending(self, conversation_id: str) -> list[Message]:
-        """Pending user messages in seq order."""
+    def claim_pending(self, conversation_id: str, owner: str) -> list[Message]:
+        """Atomically claim pending user messages for ``owner`` (single-active-turn guard)."""
         ...
 
-    def max_pending_seq_above(self, conversation_id: str, seq: int) -> bool:
-        """True if any pending user message has seq > ``seq`` (durable staleness gate)."""
+    def has_unclaimed_pending(self, conversation_id: str) -> bool:
+        """True if any user message is still pending (not yet claimed)."""
         ...
 
     def commit_response(

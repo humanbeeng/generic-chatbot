@@ -13,7 +13,8 @@ class Role(str, enum.Enum):
 
 
 class MessageStatus(str, enum.Enum):
-    PENDING = "pending"        # user message not yet answered
+    PENDING = "pending"        # user message not yet picked up by a turn
+    CLAIMED = "claimed"        # atomically claimed by a turn (single-active-turn guard)
     ANSWERED = "answered"      # included in a committed response
     SUPERSEDED = "superseded"  # interim turn discarded by the staleness gate
 

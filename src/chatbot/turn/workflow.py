@@ -55,8 +55,13 @@ def configure(settings: Settings) -> None:
 # --- steps (all I/O lives here; the workflow body stays deterministic) ---
 
 @DBOS.step()
-def _drain(conversation_id: str) -> tuple[list[str], list[int]]:
-    return coalesce(_store.fetch_pending(conversation_id))
+def _claim(conversation_id: str, owner: str) -> tuple[list[str], list[int]]:
+    """Atomically claim this conversation's pending messages for ``owner``.
+
+    The single-active-turn guard: a concurrent turn claims nothing and returns
+    empty, so it no-ops before the LLM call (no double response, no wasted call).
+    """
+    return coalesce(_store.claim_pending(conversation_id, owner))
 
 
 @DBOS.step()
@@ -65,8 +70,8 @@ def _llm_complete(contents: list[str]) -> str:
 
 
 @DBOS.step()
-def _is_stale(conversation_id: str, max_answered: int) -> bool:
-    return _store.max_pending_seq_above(conversation_id, max_answered)
+def _has_unclaimed_pending(conversation_id: str) -> bool:
+    return _store.has_unclaimed_pending(conversation_id)
 
 
 @DBOS.step()
@@ -74,31 +79,31 @@ def _commit(conversation_id: str, response: str, answered_seqs: list[int]) -> No
     _store.commit_response(conversation_id, response, answered_seqs)
 
 
-@DBOS.step()
-def _has_pending(conversation_id: str) -> bool:
-    return len(_store.fetch_pending(conversation_id)) > 0
-
-
 # --- the workflow ---
 
 @DBOS.workflow()
 def process_turn(conversation_id: str) -> dict:
-    _redis.set_active_turn(conversation_id, DBOS.workflow_id or "")
+    owner = DBOS.workflow_id or conversation_id
+    _redis.set_active_turn(conversation_id, owner)
     try:
         restarts = 0
         committed = False
         answered: list[int] = []
         response = ""
-        while restarts <= _settings.max_turn_restarts:
-            contents, seqs = _drain(conversation_id)
+        while True:
+            # Atomic claim is the single-active-turn guard AND accumulator: re-claiming
+            # returns this turn's full owned set (newly grabbed + already mine).
+            contents, seqs = _claim(conversation_id, owner)
             if not seqs:
-                break  # nothing pending (already answered by another turn) — no-op
-            max_answered = max(seqs)
+                break  # a concurrent turn owns this burst — no-op, no LLM call
             response = _llm_complete(contents)
 
-            # Durable staleness gate (KTD-3): newer pending input → restart with fuller burst,
+            # Newer pending input arrived during the LLM call → restart and re-claim it,
             # unless we've hit the bounded cap (then commit what we have to avoid livelock).
-            if _is_stale(conversation_id, max_answered) and restarts < _settings.max_turn_restarts:
+            if (
+                _has_unclaimed_pending(conversation_id)
+                and restarts < _settings.max_turn_restarts
+            ):
                 restarts += 1
                 continue
             _commit(conversation_id, response, seqs)
@@ -108,7 +113,7 @@ def process_turn(conversation_id: str) -> dict:
         _redis.clear_active_turn(conversation_id)
 
     # Tail-race guard: a message that landed at the commit boundary gets its own turn.
-    if _has_pending(conversation_id):
+    if _has_unclaimed_pending(conversation_id):
         trigger_turn(conversation_id, force_now=True)
 
     return {

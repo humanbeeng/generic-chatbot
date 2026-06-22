@@ -62,7 +62,38 @@ class PostgresConversationStore:
                 ).fetchone()
             return _row_to_message(msg)
 
+    def claim_pending(self, conversation_id: str, owner: str) -> list[Message]:
+        """Atomically claim this conversation's pending user messages for ``owner``.
+
+        Returns every message owned by ``owner`` (newly grabbed + previously claimed
+        by the same workflow), in seq order. The atomic UPDATE is the single-active-turn
+        guard: a second concurrent turn re-evaluates the ``status='pending'`` predicate
+        after row locks release, finds nothing, and gets an empty list. Re-claiming the
+        caller's own rows keeps the step idempotent under DBOS crash recovery.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "UPDATE messages SET status = 'claimed', claimed_by = %(owner)s "
+                "WHERE conversation_id = %(c)s AND role = 'user' "
+                "AND (status = 'pending' OR (status = 'claimed' AND claimed_by = %(owner)s)) "
+                "RETURNING *",
+                {"owner": owner, "c": conversation_id},
+            ).fetchall()
+            conn.commit()
+        return sorted((_row_to_message(r) for r in rows), key=lambda m: m.seq)
+
+    def has_unclaimed_pending(self, conversation_id: str) -> bool:
+        """True if any user message is still ``pending`` (not yet claimed by any turn)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM messages WHERE conversation_id = %s AND role = 'user' "
+                "AND status = 'pending' LIMIT 1",
+                (conversation_id,),
+            ).fetchone()
+        return row is not None
+
     def fetch_pending(self, conversation_id: str) -> list[Message]:
+        """Pending user messages (not claimed), seq order. Read-only; used by tests."""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM messages WHERE conversation_id = %s AND role = 'user' "
@@ -70,15 +101,6 @@ class PostgresConversationStore:
                 (conversation_id,),
             ).fetchall()
         return [_row_to_message(r) for r in rows]
-
-    def max_pending_seq_above(self, conversation_id: str, seq: int) -> bool:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM messages WHERE conversation_id = %s AND role = 'user' "
-                "AND status = 'pending' AND seq > %s LIMIT 1",
-                (conversation_id, seq),
-            ).fetchone()
-        return row is not None
 
     def commit_response(
         self, conversation_id: str, response: str, answered_seqs: list[int]

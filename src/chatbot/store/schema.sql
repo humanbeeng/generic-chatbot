@@ -12,10 +12,14 @@ CREATE TABLE IF NOT EXISTS messages (
     role            TEXT        NOT NULL,   -- 'user' | 'assistant'
     content         TEXT        NOT NULL,
     seq             BIGINT      NOT NULL,
-    status          TEXT        NOT NULL,   -- 'pending' | 'answered' | 'superseded'
+    status          TEXT        NOT NULL,   -- 'pending' | 'claimed' | 'answered' | 'superseded'
+    claimed_by      TEXT,                   -- workflow_id that atomically claimed this message
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (conversation_id, seq)
 );
+
+-- Idempotent for pre-existing databases.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS claimed_by TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_messages_pending
     ON messages (conversation_id, seq)
