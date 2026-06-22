@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <script>(function(){var d=document,r=d.documentElement,K="theme",cur=function(){return localStorage.getItem(K)||"light"},ap=function(t){(t==="dark"||t==="light")?r.setAttribute("data-theme",t):r.removeAttribute("data-theme");var mc=d.querySelector("meta[name=theme-color]");if(mc)mc.setAttribute("content",t==="dark"?"#1c1c1b":"#ffffff")},lab=function(){var b=d.querySelector(".theme-toggle");if(b)b.textContent=cur()==="dark"?"light":"dark"};var s=localStorage.getItem(K);if(s)ap(s);d.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest(".theme-toggle");if(!b)return;e.preventDefault();var n=cur()==="dark"?"light":"dark";localStorage.setItem(K,n);ap(n);lab()});d.addEventListener("DOMContentLoaded",lab)})();</script>
+  <title>PR review: the interruption-aware chatbot</title>
+  <meta name="description" content="A chatbot backend that handles double-texting: when a user fires several messages before the bot replies, one response accounts for all of them. Built on Python, DBOS and Postgres.">
+  <meta name="author" content="Nithin SJ">
+  <meta name="robots" content="noindex, nofollow">
+
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.86em' font-size='90' font-family='system-ui, sans-serif'%3EN%3C/text%3E%3C/svg%3E">
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap');
+    :root {
+      --text: #1a1a1a;
+      --muted: #707070;
+      --rule: #d8d8d8;
+      --bg: #ffffff;
+      --code-bg: #f6f6f4;
+      --text2: #2b2b2b;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { scrollbar-width: none; -ms-overflow-style: none; }
+    ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    html, body { margin: 0; padding: 0; overscroll-behavior: none; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
+      font-size: 20px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      font-feature-settings: "kern" 1, "liga" 1, "onum" 1;
+    }
+
+    main { max-width: 52rem; margin: 0 auto; padding: 6rem 1.5rem 4rem; }
+    p { margin: 0 0 1.1em; }
+
+    .topbar {
+      position: fixed; top: 0; right: 0; z-index: 50;
+      padding: 1.4rem 2rem; font-size: 0.95rem;
+    }
+
+    .lead { font-size: 1.4em; font-weight: 400; line-height: 1.25; margin: 0 0 0.4em; }
+    .byline { color: var(--muted); font-size: 0.95em; margin: 0 0 2.4em; }
+    .standfirst { font-size: 1.12em; color: var(--text2); margin: 0 0 2em; }
+
+    .tldr { border: 1px solid var(--rule); border-radius: 0.5em; padding: 1.1em 1.3em; margin: 0 0 2.2em; }
+    .tldr-label { font-size: 0.7em; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.6em; }
+    .tldr ul { margin: 0; }
+    .tldr li:last-child { margin-bottom: 0; }
+
+    h2 { font-size: 1.25em; font-weight: 600; margin: 2.4em 0 0.7em; line-height: 1.25; }
+    h3 { font-size: 1.05em; font-weight: 600; margin: 1.8em 0 0.5em; }
+
+    a {
+      color: var(--text); text-decoration: underline; text-decoration-thickness: 1px;
+      text-underline-offset: 3px; text-decoration-color: var(--rule);
+      transition: text-decoration-color 150ms ease, color 150ms ease;
+    }
+    a:hover { text-decoration-color: var(--text); }
+
+    .theme-toggle { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+    .theme-toggle:hover { color: var(--text); }
+
+    code {
+      font-family: 'Monaco', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: calc(0.82em + 2px); background: var(--code-bg);
+      padding: 0.1em 0.35em; border-radius: 0.3em;
+    }
+    pre { background: var(--code-bg); border: 1px solid var(--rule); border-radius: 0.5em; padding: 1em 1.15em; overflow-x: auto; margin: 1.2em 0; line-height: 1.2; }
+    pre code { background: none; padding: 0; font-size: calc(0.8rem + 2px); color: var(--text2); }
+    .cmt { color: var(--muted); font-style: italic; }
+    .kw { color: var(--text); font-weight: 600; }
+
+    ul { margin: 0 0 1.1em; padding: 0; list-style: none; }
+    li { position: relative; padding-left: 1.3em; margin-bottom: 0.5em; }
+    li::before { content: ""; position: absolute; left: 0.1em; top: 0.62em; width: 0.32em; height: 0.32em; background: var(--text); border-radius: 50%; }
+
+    hr { border: none; border-top: 1px solid var(--rule); margin: 2.6em 0; }
+
+    .figure {
+      font-family: 'Monaco', ui-monospace, monospace;
+      font-size: calc(0.72rem + 2px); line-height: 1.6; color: var(--text2);
+      background: var(--code-bg); border: 1px solid var(--rule); border-radius: 0.5em;
+      padding: 1.1em 1.15em; overflow-x: auto; margin: 1.4em 0; white-space: pre;
+    }
+
+    .note {
+      border-left: 2px solid var(--rule); padding: 0.2em 0 0.2em 1.1em;
+      margin: 1.6em 0; color: var(--text2); font-style: italic;
+    }
+
+    .backlink { display: inline-block; margin-bottom: 2.6em; color: var(--muted); font-size: 0.95em; }
+
+    table { width: 100%; border-collapse: collapse; margin: 1.4em 0; font-size: 0.92em; }
+    th, td { text-align: left; padding: 0.5em 0.7em; border-bottom: 1px solid var(--rule); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    footer { margin-top: 3.5rem; padding-top: 1.8em; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.95em; }
+
+    @media (max-width: 520px) {
+      body { font-size: 19px; }
+      main { padding: 3.5rem 1.25rem 3rem; }
+      .lead { font-size: 1.3em; }
+      pre code, .figure { font-size: calc(0.72rem + 2px); }
+    }
+
+    :root[data-theme="dark"] {
+      --text: #e7e5e0; --muted: #9a978f; --rule: #34332f; --bg: #1c1c1b;
+      --code-bg: #242422; --text2: #c8c5bd;
+    }
+    .lead, h2, h3 { font-family: 'Newsreader', Georgia, serif; letter-spacing: -0.02em; }
+  </style>
+</head>
+<body>
+  <div class="topbar"><button class="theme-toggle">dark</button></div>
+  <main>
+    <a class="backlink" href="#">&larr; generic-chatbot</a>
+
+    <h1 class="lead">PR review: the interruption-aware chatbot</h1>
+    <p class="byline">a reviewer's mental model &middot; June 2026</p>
+
+    <div class="tldr">
+      <p class="tldr-label">TL;DR</p>
+      <ul>
+        <li>A chatbot that handles <em>double-texting</em>. You send "hello", then "what's the weather", then "where did we leave off" before it replies. It must answer once, accounting for all three. Not three replies, not a reply to a stale message.</li>
+        <li>One sentence to hold in your head: <strong>Postgres is the truth and the lock. DBOS is the trigger and the durability.</strong> There is nothing else.</li>
+        <li>The whole correctness story is one atomic SQL statement: a turn <em>claims</em> the pending messages. A second turn racing on the same conversation claims nothing and quietly stops.</li>
+        <li>We first built this with Redis doing the nudging and locking. Then we removed Redis entirely. The reasoning is in this doc, because it is the most important review decision here.</li>
+      </ul>
+    </div>
+
+    <p class="standfirst">This is not a tour of every file. It is the mental model you need to judge whether the design is sound, plus the one decision that shaped it.</p>
+
+    <h2>What the feature has to guarantee</h2>
+
+    <p>A user can type faster than the model can answer. So messages arrive in a burst, before the previous turn is done. The product rule is simple:</p>
+
+    <div class="figure">  user: "hello"
+  user: "what's the weather today"
+  user: "where did we leave off yesterday"
+
+        ▼   one reply, accounting for all three
+  bot:  "Hi! It's sunny. Yesterday we left off at &hellip;"</div>
+
+    <p>Two failure modes to keep in mind while reviewing, because the design is built to prevent exactly these: <strong>two replies to one burst</strong>, and <strong>a reply that answers only the first message</strong> and ignores the rest.</p>
+
+    <h2>The mental model</h2>
+
+    <p>Three boxes. That is the whole system.</p>
+
+    <div class="figure">  HTTP  ──▶  Postgres        ──▶  DBOS workflow  ──▶  Postgres
+  (POST)     (store message)     (one per burst)     (store reply)
+
+  • Postgres = the truth AND the lock
+  • DBOS     = the trigger AND the durability
+  • the LLM  = a function call inside the workflow</div>
+
+    <p>Read the two roles carefully, because almost every review question resolves to one of them:</p>
+
+    <p><strong>Postgres is the truth and the lock.</strong> Every message is a row with a per-conversation <code>seq</code> and a <code>status</code>: <code>pending &rarr; claimed &rarr; answered</code>. There is no in-memory state that matters. If you want to know what is unanswered, you ask Postgres. If you want to know who is allowed to answer it, Postgres decides that too (next section).</p>
+
+    <p><strong>DBOS is the trigger and the durability.</strong> When a message lands, we ask DBOS to run a turn. DBOS guarantees the turn runs to completion even if the process crashes mid-way: it checkpoints each step and replays from where it stopped. DBOS does <em>not</em> decide correctness. It just makes sure the work runs, once started, reliably.</p>
+
+    <p class="note">The review test: every correctness decision should be a Postgres row state. If you ever see code branching on an in-memory flag or a cache value to decide whether to respond, that is the smell that something is wrong. Right now nothing does.</p>
+
+    <h2>How one turn works</h2>
+
+    <p>A "turn" is one short-lived DBOS workflow. It handles one burst and exits. Here is the loop:</p>
+
+    <div class="figure">  claim pending  ──▶  call LLM  ──▶  new messages arrived?  ──┐
+       (atomic)                          │ yes → loop, re-claim  │
+                                         │ no  → commit reply    │
+       ◀─────────────────────────────────────────────────────────┘</div>
+
+    <p>Two parts do the real work:</p>
+
+    <p><strong>Settle window (~800 ms).</strong> Before starting, the turn waits a beat for quiet. This is the UX choice: it lets a fast burst collapse into one turn <em>before</em> the model runs, so the bot does not answer a half-finished thought. This wait is done by DBOS's built-in debouncer, keyed on the conversation.</p>
+
+    <p><strong>The claim.</strong> This is the heart of the whole thing. The turn does not "read" the pending messages. It <em>claims</em> them, atomically:</p>
+
+    <pre><code><span class="kw">UPDATE</span> messages <span class="kw">SET</span> status=<span class="cmt">'claimed'</span>, claimed_by=:turn
+<span class="kw">WHERE</span> status=<span class="cmt">'pending'</span>
+   <span class="kw">OR</span> (status=<span class="cmt">'claimed'</span> <span class="kw">AND</span> claimed_by=:turn)
+<span class="kw">RETURNING</span> *</code></pre>
+
+    <p>Whoever runs this first grabs the rows. Any other turn running at the same moment re-checks the <code>WHERE</code> after the row locks release, finds nothing still <code>pending</code>, and gets an empty result. An empty result means "someone else owns this burst" — so that turn stops immediately, <em>before</em> calling the LLM. No double reply, no wasted API call.</p>
+
+    <p>The <code>OR claimed_by=:turn</code> clause is there so a turn can re-claim its <em>own</em> rows. That makes the step safe to replay if DBOS recovers it after a crash.</p>
+
+    <h2>What we built first — and why Redis was there</h2>
+
+    <p>The original design (before we reached for DBOS) was a classic reliable-queue shape, and Redis was doing real work in it:</p>
+
+    <div class="figure">  message ──▶ store in Postgres ──▶ Redis nudges a worker
+                                          │
+                                          ▼
+                  worker claims pending in a txn, processes, XACKs</div>
+
+    <p>In that world Redis carried three jobs: it was the <strong>nudge</strong> (tell a worker there is work), the <strong>queue</strong> (hold the work reliably), and the <strong>at-least-once delivery</strong> with redelivery if a worker died mid-message (the <code>XACK</code> / pending-list machinery). The early code also kept Redis keys for an epoch counter, a settle deadline, and an "active turn" lock.</p>
+
+    <p>This was a reasonable design. It is how a lot of message pipelines are built.</p>
+
+    <h2>The decision: remove Redis</h2>
+
+    <p>Then we adopted DBOS, and DBOS turns out to do <em>exactly the Redis half</em> of that picture — the nudge, the durable queue, and the crash-recovery — but better, because it is backed by Postgres transactions instead of an ack protocol we maintain by hand.</p>
+
+    <p>For a while the code kept Redis anyway, out of habit. The keys were still being written. But when we traced what actually <em>read</em> them to make a decision, the answer was: nothing. Serialization had moved into the Postgres claim. The epoch, the deadline, the "active turn" lock — all written, none load-bearing.</p>
+
+    <div class="note">Upon deeper reflection, Nithin identified that Redis wasn't load-bearing, as DBOS handles it. So we dropped it.</div>
+
+    <p>What each layer was doing, before and after:</p>
+
+    <table>
+      <tr><th>Job</th><th>Before (Redis)</th><th>After</th></tr>
+      <tr><td>Nudge the worker</td><td>Redis publish / pop</td><td>DBOS enqueue</td></tr>
+      <tr><td>Reliable queue + retry</td><td>Redis Stream + XACK</td><td>DBOS (checkpoint + replay)</td></tr>
+      <tr><td>One turn per conversation</td><td>Redis SET NX lock</td><td>Postgres atomic claim</td></tr>
+      <tr><td>Settle / debounce timing</td><td>Redis deadline key</td><td>DBOS debouncer</td></tr>
+      <tr><td>Source of truth</td><td>Postgres</td><td>Postgres (unchanged)</td></tr>
+    </table>
+
+    <p>So Redis was removed entirely: the dependency, the container, the state module, the health check, every call site. The core message-to-reply path got simpler and the system lost a moving part that could fail or drift. Correctness did not change, because correctness never lived in Redis — it lived in the claim.</p>
+
+    <p class="note">This is also a small lesson worth stating plainly: a component that is written to but never read from is not infrastructure, it is decoration. The review reflex is to ask, for any store, "what decision reads this?" If the answer is "none", delete it.</p>
+
+    <h2>The bug this design already caught</h2>
+
+    <p>Worth knowing, because it is why the claim looks the way it does. In an early version the trigger could spawn <em>two</em> turn workflows for the same burst. Both read the same still-<code>pending</code> messages (status only flips at commit), both called the model, both committed — two replies, slightly different wording. We confirmed it from the database: two workflows, identical input, two assistant rows.</p>
+
+    <p>The atomic claim is the fix. With it, the second workflow claims nothing and stops before the model call. We verified the exact race now produces one reply and one no-op.</p>
+
+    <h2>Where to look when reviewing</h2>
+
+    <ul>
+      <li><code>store/postgres_store.py</code> — <code>claim_pending</code> is the one method that matters. Convince yourself the SQL is genuinely atomic and that an empty return means "not mine".</li>
+      <li><code>turn/workflow.py</code> — the turn loop. Check the order: claim &rarr; LLM &rarr; "any new pending?" &rarr; commit. Check the bounded restart count so a user who never stops typing can't loop forever.</li>
+      <li><code>api/routes.py</code> — deliberately thin: persist, then trigger. No logic.</li>
+      <li>The rest (<code>config</code>, <code>llm/</code>, <code>trigger.py</code>, the CLI) is plumbing and ports.</li>
+    </ul>
+
+    <h2>Known gaps (deferred on purpose)</h2>
+
+    <ul>
+      <li><strong>No structured logging yet.</strong> The double-reply bug was only findable via a database autopsy. Turn-lifecycle logs are the next thing to add.</li>
+      <li><strong>Orphaned <code>claimed</code> rows.</strong> If a workflow dies past DBOS's recovery limit, its claimed messages stay <code>claimed</code> forever. A small reclaim sweeper would close this.</li>
+      <li><strong>Delivery is polling.</strong> The client polls for the reply. If we want push, that is the one place a fresh Redis (pub/sub) would genuinely earn its place again — for delivery, never for correctness.</li>
+      <li><strong>Out of scope for v1:</strong> streaming, tool-calling, long-term memory, multi-tenancy, auth.</li>
+    </ul>
+
+    <footer>
+      generic-chatbot &middot; Python &middot; DBOS &middot; Postgres &middot; a PR-review companion, not the spec
+    </footer>
+  </main>
+</body>
+</html>
