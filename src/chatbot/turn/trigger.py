@@ -16,22 +16,13 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class SettlePolicy:
-    """Fire ``window`` seconds after the most recent message."""
+class WindowPolicy:
+    """Fire ``window`` seconds after the most recent message.
 
-    window: float = 0.8
-
-    def next_dispatch_at(self, now: float, last_message_at: float) -> float:
-        return last_message_at + self.window
-
-    @property
-    def debounce_period_sec(self) -> float:
-        return self.window
-
-
-@dataclass(frozen=True)
-class DebouncePolicy:
-    """Like settle, but each new message pushes the deadline forward (window resets)."""
+    Serves both ``settle`` and ``debounce``: the only difference between them —
+    whether the wait resets on each new message — is realized by DBOS's Debouncer
+    in ``trigger_turn``, not here. Both feed it the same ``debounce_period_sec``.
+    """
 
     window: float = 0.8
 
@@ -58,6 +49,4 @@ class ImmediatePolicy:
 def build_trigger_policy(name: str, settle_seconds: float):
     if name == "immediate":
         return ImmediatePolicy()
-    if name == "debounce":
-        return DebouncePolicy(window=settle_seconds)
-    return SettlePolicy(window=settle_seconds)  # default
+    return WindowPolicy(window=settle_seconds)  # settle (default) and debounce

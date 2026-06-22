@@ -41,7 +41,7 @@ def get_messages(conversation_id: str, since: int = 0) -> MessagesResponse:
     return MessagesResponse(
         conversation_id=conversation_id,
         messages=[
-            MessageOut(role=m.role.value, content=m.content, seq=m.seq, status=m.status.value)
+            MessageOut(role=m.role, content=m.content, seq=m.seq, status=m.status)
             for m in msgs
         ],
     )

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from ..domain.models import MessageStatus, Role
+
 
 class PostMessageRequest(BaseModel):
     content: str = Field(min_length=1)
@@ -16,10 +18,10 @@ class PostMessageResponse(BaseModel):
 
 
 class MessageOut(BaseModel):
-    role: str
+    role: Role
     content: str
     seq: int
-    status: str
+    status: MessageStatus
 
 
 class MessagesResponse(BaseModel):

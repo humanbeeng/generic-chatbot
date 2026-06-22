@@ -105,15 +105,13 @@ class PostgresConversationStore:
     def commit_response(
         self, conversation_id: str, response: str, answered_seqs: list[int]
     ) -> TurnResult:
-        max_answered = max(answered_seqs) if answered_seqs else 0
+        max_answered = max(answered_seqs, default=0)
         with self._connect() as conn:
             with conn.transaction():
-                conn.execute(
-                    "UPDATE conversations SET seq_counter = seq_counter + 1 WHERE id = %s",
-                    (conversation_id,),
-                )
                 resp_seq = conn.execute(
-                    "SELECT seq_counter FROM conversations WHERE id = %s", (conversation_id,)
+                    "UPDATE conversations SET seq_counter = seq_counter + 1 "
+                    "WHERE id = %s RETURNING seq_counter",
+                    (conversation_id,),
                 ).fetchone()["seq_counter"]
                 conn.execute(
                     "INSERT INTO messages (conversation_id, role, content, seq, status) "

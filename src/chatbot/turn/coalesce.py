@@ -6,6 +6,6 @@ from ..domain.models import Message
 
 
 def coalesce(pending: list[Message]) -> tuple[list[str], list[int]]:
-    """Return (contents in seq order, the seqs they cover)."""
-    ordered = sorted(pending, key=lambda m: m.seq)
-    return [m.content for m in ordered], [m.seq for m in ordered]
+    """Return (contents, the seqs they cover). ``pending`` is already seq-ordered
+    by ``claim_pending``."""
+    return [m.content for m in pending], [m.seq for m in pending]
